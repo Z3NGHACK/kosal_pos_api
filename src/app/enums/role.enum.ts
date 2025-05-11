@@ -2,5 +2,5 @@ export enum RoleEnum {
     ADMIN       = 1,
     CASHIER     = 2,
     CUSTOMER    = 3,
-    DRIVER      = 4
+    DELIVERER      = 4
 }

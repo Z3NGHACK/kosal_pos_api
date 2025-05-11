@@ -1,6 +1,7 @@
 import { DeliveryMethodEnum } from "@app/enums/delivery_method.enum";
 import { OrderMethodEnum } from "@app/enums/order_method.enum";
 import { OrderStatusEnum } from "@app/enums/order_status.enum";
+import { PaymentMethodEnum } from "@app/enums/payment_method.enum";
 import OrderDetails from "@app/models/order/detail.model";
 import Order from "@app/models/order/order.model";
 import Product from "@app/models/product/product.model";
@@ -45,6 +46,12 @@ export class OrderSeeder {
             OrderMethodEnum.CHAT,
             OrderMethodEnum.ONLINE
         ];
+        const PAYMENT_METHODS = [
+            PaymentMethodEnum.CASH,
+            PaymentMethodEnum.CASHONDELIVERY,
+            PaymentMethodEnum.ONLINE,
+            PaymentMethodEnum.BANKTRANSFER
+        ];
         
         // Get users with their roles (properly included)
         const users = await User.findAll({
@@ -57,6 +64,9 @@ export class OrderSeeder {
                 }]
             }]
         });
+        const CustomerFeedback = [
+            'Fast Delivery', 'Good item quality and cheap price', 'Good service'
+        ]
 
         // Filter users by role
         const cashiers = users.filter(user => 
@@ -74,20 +84,43 @@ export class OrderSeeder {
             throw new Error('No users with cashier role found');
         }
 
-        for (let i = 1; i <= 100; i++) {
+        for (let i = 1; i <= 20; i++) {
             const receiptNumber = await OrderSeeder.generateReceiptNumber();
             const deliveryMethod = DELIVERY_METHODS[Math.floor(Math.random() * DELIVERY_METHODS.length)];
             const orderMethods = ORDER_METHODS[Math.floor(Math.random() * ORDER_METHODS.length)];
+            const paymentMethods = PAYMENT_METHODS[Math.floor(Math.random() * PAYMENT_METHODS.length)];
+            const customerFeedback = CustomerFeedback[Math.floor(Math.random() * CustomerFeedback.length)];
+
+            // Get the status ONCE and use it for both logic and saving
+            const status = this.getRandomOrderStatus();
+            
+            let customerAccept = false;
+            let delivererAccept = false;
+            
+            if (status === OrderStatusEnum.COMPLETED ) {
+                customerAccept = true;
+                delivererAccept = true;
+            } else if (status === OrderStatusEnum.CANCELLED || status === OrderStatusEnum.DELIVERED) {
+                customerAccept = false;
+                delivererAccept = true;
+            } else if (status === OrderStatusEnum.ONGOING || status === OrderStatusEnum.REJECTED) {
+                customerAccept = false;
+                delivererAccept = false;
+            }
             
             const orderData: any = {
                 receipt_number: receiptNumber+'',
                 cashier_id: cashiers[Math.floor(Math.random() * cashiers.length)].id,
                 total_price: 0,
                 ordered_at: new Date(),
-                status: this.getRandomOrderStatus(),
+                status: status, // Use the SAME status we used for the logic above
                 platform: ['Web', 'Mobile'][Math.floor(Math.random() * 2)],
                 delivery_methods: deliveryMethod,
-                order_methods: orderMethods
+                order_methods: orderMethods,
+                payment_methods: paymentMethods,
+                customer_accept: customerAccept,
+                deliverer_accept: delivererAccept,
+                customer_feedback: customerFeedback
             };
 
 
@@ -118,9 +151,11 @@ export class OrderSeeder {
 
     private static getRandomOrderStatus(): OrderStatusEnum {
         const statuses = [
-            OrderStatusEnum.COMPLETED,
-            OrderStatusEnum.INPROGRESS,
-            OrderStatusEnum.NEWORDERS,
+            // OrderStatusEnum.COMPLETED,
+            OrderStatusEnum.DELIVERED,
+            OrderStatusEnum.CANCELLED,
+            OrderStatusEnum.REJECTED,
+            OrderStatusEnum.ONGOING,
         ];
         return statuses[Math.floor(Math.random() * statuses.length)];
     }

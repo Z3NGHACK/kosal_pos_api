@@ -24,11 +24,25 @@ class Order extends Model<Order> {
     @Column({ allowNull: true, type: DataType.STRING(20), defaultValue: 'Web'})                     platform        : string;
     @Column({ allowNull: false, type: DataType.STRING(20)})                                         order_methods   : string;
     @Column({ allowNull: false, type: DataType.STRING(20)})                                         delivery_methods: string;
+    @Column({ allowNull: false, type: DataType.STRING(20)})                                         payment_methods: string;
+
+    @Column({ allowNull: false, type: DataType.BOOLEAN, defaultValue: false})                       customer_accept: boolean;
+    @Column({ allowNull: false, type: DataType.BOOLEAN, defaultValue: false})                       deliverer_accept: boolean;
+    @Column({ allowNull: false, type: DataType.INTEGER, defaultValue: 0 })                          rating: number;
+    @Column({ allowNull: true, type: DataType.DATE, defaultValue: new Date() })                     customer_accept_at?     : Date;
+    @Column({ allowNull: true, type: DataType.DATE, defaultValue: new Date() })                     deliverer_accept_at?     : Date;
+    @Column({ allowNull: true, type: DataType.STRING(100)})                                         customer_feedback: string;
     @Column({
         allowNull: false,
         type: DataType.INTEGER,
         defaultValue: OrderStatusEnum.COMPLETED
     })                                                                                              status: OrderStatusEnum;
+    @Column({
+        allowNull: false,
+        type: DataType.DATE,
+        defaultValue: DataType.NOW,
+        field: 'created_at'  // This maps the property to the database column
+    })
     created_at: Date;
     
     // ============================================================================================= Many to One

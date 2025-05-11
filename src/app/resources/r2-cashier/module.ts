@@ -7,12 +7,14 @@ import { OrderModule } from './c1-order/module';
 import { SaleModule } from './c2-sale/module';
 import { DeviceTrackerMiddleware } from '@app/core/middlewares/device-tracker.middleware';
 import { CustomerModule } from './c3-customer/module';
+import { DeliverModule } from './c4-deliverer/module';
 
 @Module({
     imports: [
         SaleModule,
         OrderModule,
-        CustomerModule
+        CustomerModule,
+        DeliverModule
     ]
 })
 

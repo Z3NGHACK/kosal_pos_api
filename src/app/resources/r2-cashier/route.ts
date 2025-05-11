@@ -5,6 +5,7 @@ import { Routes } from '@nestjs/core';
 import { OrderModule } from './c1-order/module';
 import { SaleModule } from './c2-sale/module';
 import { CustomerModule } from './c3-customer/module';
+import { DeliverModule } from './c4-deliverer/module';
 
 export const cashierRoutes: Routes = [
     {
@@ -19,5 +20,9 @@ export const cashierRoutes: Routes = [
     {
         path: 'customer',
         module: CustomerModule
+    },
+    {
+        path: 'deliver',
+        module: DeliverModule
     },
 ];

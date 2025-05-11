@@ -10,14 +10,17 @@ export class UserMiddleware implements NestMiddleware {
         if (!userRoles || userRoles.length === 0) {
             throw new UnauthorizedException('Unauthorized: No roles found.');
         }
-        const userRole = userRoles.find(role => role.id === RoleEnum.CASHIER);
+
+        // Check if user has any of the allowed roles
+        const allowedRoles = [RoleEnum.CASHIER, RoleEnum.CUSTOMER, RoleEnum.DELIVERER];
+        const userRole = userRoles.find(role => allowedRoles.includes(role.id));
 
         if (userRole) {
-            res.locals.roleId = RoleEnum.CASHIER;
+            res.locals.roleId = userRole.id; // Store the specific role ID
             userRole.is_default = true;
+            next();
         } else {
             throw new ForbiddenException('Access denied. You do not have the required permissions to access this route.');
         }
-        next();
     }
 }

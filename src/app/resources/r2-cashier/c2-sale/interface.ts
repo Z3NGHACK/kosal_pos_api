@@ -5,4 +5,5 @@ export interface List {
     status: string;
     data: Order[];
     pagination: Pagination;
+    counts: any
 }

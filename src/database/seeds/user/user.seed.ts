@@ -189,8 +189,8 @@ const data = {
 
         { user_id   : 5, role_id: RoleEnum.CUSTOMER,    added_id: 4, created_at: new Date(), is_default: true},
         { user_id   : 6, role_id: RoleEnum.CUSTOMER,    added_id: 4, created_at: new Date(), is_default: true },
-        { user_id   : 7, role_id: RoleEnum.DRIVER,      added_id: 4, created_at: new Date(), is_default: true },
-        { user_id   : 8, role_id: RoleEnum.DRIVER,      added_id: 4, created_at: new Date(), is_default: true },
+        { user_id   : 7, role_id: RoleEnum.DELIVERER,      added_id: 4, created_at: new Date(), is_default: true },
+        { user_id   : 8, role_id: RoleEnum.DELIVERER,      added_id: 4, created_at: new Date(), is_default: true },
 
         { user_id   : 9, role_id: RoleEnum.ADMIN,       added_id: 1, created_at: new Date(), is_default: true },
         { user_id   : 9, role_id: RoleEnum.CASHIER,     added_id: 1, created_at: new Date()},

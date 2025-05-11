@@ -1,5 +1,7 @@
 export enum OrderStatusEnum {
     COMPLETED   = 1,
-    INPROGRESS   = 2,
-    NEWORDERS   = 3,
+    DELIVERED   = 2,
+    CANCELLED   = 3,
+    REJECTED   = 4,
+    ONGOING     = 5,
 }
