@@ -8,6 +8,9 @@ export class CreateOrderDto {
     
     @IsNotEmpty()
     platform: string
+    order_methods: any;
+    delivery_methods: any
+    payment_methods: any
 }
 
 export interface ProductWithType extends Omit<Product, 'type'> {

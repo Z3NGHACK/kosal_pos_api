@@ -9,6 +9,7 @@ import { ProductModule } from './a3-product/p1-product/module';
 import { ProductTypeModule } from './a3-product/p2-type/module';
 import { SaleModule } from './a2-sale/module';
 import { UserModule } from './a4-user/module';
+import { StockModule } from './a5_stock/module';
 
 // ======================================= >> Code Starts Here << ========================== //
 @Module({
@@ -17,7 +18,8 @@ import { UserModule } from './a4-user/module';
         SaleModule,
         ProductModule,
         ProductTypeModule,
-        UserModule
+        UserModule,
+        StockModule
     ]
 })
 

@@ -6,6 +6,7 @@ import OrderDetails from '@app/models/order/detail.model';
 import User from '@app/models/user/user.model';
 import ProductType from './type.model';
 import Stock from './stock.model';
+import SubTypeProduct from './sub_type.model';
 
 @Table({ tableName: 'product', createdAt: 'created_at', updatedAt: 'updated_at' })
 class Product extends Model<Product> {
@@ -15,6 +16,7 @@ class Product extends Model<Product> {
 
     // ============================================================================================= Foreign Key
     @ForeignKey(() => ProductType) @Column({ onDelete: 'RESTRICT' })                                type_id: number;
+    @ForeignKey(() => SubTypeProduct) @Column({ onDelete: 'RESTRICT' })                             sub_type_id: number;
     @ForeignKey(() => User) @Column({ onDelete: 'CASCADE' })                                        creator_id: number;
 
     // ============================================================================================= Field
@@ -66,11 +68,13 @@ class Product extends Model<Product> {
 
     // ===========================================================================================>> Many to One
     @BelongsTo(() => ProductType)                                                                   type: ProductType;
+    @BelongsTo(() => SubTypeProduct)                                                                subType: SubTypeProduct;
     // @BelongsTo(() => Stock)                                                                         stock: Stock;
     @BelongsTo(() => User)                                                                          creator: User;
 
     // ===========================================================================================>> One to Many
     @HasMany(() => OrderDetails)                                                                    pod: OrderDetails[];
+    @HasMany(() => Stock)                                                                           stocks: Stock[];
 }
 
 export default Product;

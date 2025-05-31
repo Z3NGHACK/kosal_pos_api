@@ -58,7 +58,6 @@ export class SaleController {
             sort,
             order
         }
-
         return await this._service.getData(params);
     }
     @Delete(':id')

@@ -25,6 +25,7 @@ export class ProductController {
         @Query('limit')             limit?      : number,
         @Query('key')               key?        : string,
         @Query('type')              type?       : number,
+        @Query('sub_type')          sub_type?       : number,
         @Query('creator')           creator?    : number,
         @Query('startDate')         startDate?  : string,
         @Query('endDate')           endDate?    : string,
@@ -51,8 +52,7 @@ export class ProductController {
 
     @Post()
     @UsePipes(ProductTypeExistsPipe)
-    async create(@Body() body: CreateProductDto, @UserDecorator() auth: User,): Promise<{ data: Product, message: string }> {
-        console.log("data: ", body )
+    async create(@Body() body: any, @UserDecorator() auth: User,): Promise<{ data: Product, message: string }> {
         return await this._service.create(body, auth.id);
     }
 

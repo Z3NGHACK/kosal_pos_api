@@ -17,6 +17,11 @@ class OrderDetails extends Model<OrderDetails> {
     @ForeignKey(() => Product) @Column({ onDelete: 'CASCADE' })                                     product_id: number;
 
     @Column({ allowNull: true, type: DataType.DOUBLE })                                             unit_price?: number;
+    @Column({ type: DataType.DECIMAL(10, 2) })
+    selling_price: number;  // Add this
+
+    @Column({ type: DataType.DECIMAL(10, 2) })
+    price_difference: number;  // Add this
     @Column({ allowNull: false, type: DataType.INTEGER, defaultValue: 0 })                          qty: number;
     created_at: Date
     // ============================================================================================= Many to One

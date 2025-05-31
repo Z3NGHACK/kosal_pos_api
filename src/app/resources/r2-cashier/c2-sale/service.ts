@@ -68,7 +68,7 @@ export class SaleService {
 
     async getData(
         userId: number, 
-        page_size: number = 10, 
+        page_size: number = 100, 
         page: number = 1, 
         key?: string, 
         platform?: string, 

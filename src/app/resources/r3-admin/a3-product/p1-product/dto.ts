@@ -14,6 +14,9 @@ export class CreateProductDto {
     @IsNumber()
     @IsPositive()
     type_id: number;
+    total_item: number
+
+    sub_type_id: number
     
     @IsNumber()
     @IsPositive()

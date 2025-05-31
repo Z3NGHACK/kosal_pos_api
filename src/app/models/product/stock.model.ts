@@ -1,33 +1,44 @@
 // ================================================================================================= Third Party Library
-import { Column, DataType, HasMany, Model, Table } from 'sequelize-typescript';
+import { BelongsTo, Column, DataType, HasMany, Model, Table, ForeignKey, BeforeCreate, DeletedAt } from 'sequelize-typescript';
 
 // ================================================================================================= Custom Library
 import Product from './product.model';
 import StockItem from './stock_item.model'
+import User from '../user/user.model';
 
-@Table({ tableName: 'stock', createdAt: 'created_at', updatedAt: 'updated_at' })
+@Table({ tableName: 'stock', createdAt: 'created_at', updatedAt: 'updated_at', paranoid: true,timestamps: true,   })
 class Stock extends Model<Stock> {
   // Existing fields
-  @Column({ primaryKey: true, autoIncrement: true })                  id: number;
-  @Column({ allowNull: false, type: DataType.STRING(100) })           name: string;
-  @Column({ allowNull: false, type: DataType.BOOLEAN })               status: boolean;
-  @Column({ allowNull: false, type: DataType.DATE })                  stock_in: Date;
-  @Column({ allowNull: false, type: DataType.DATE })                  stock_out: Date;
+  @Column({ primaryKey    : true, autoIncrement: true })                                  id: number;
+  @ForeignKey(() => Product) @Column product_id: number;
+  @ForeignKey(() => User) @Column user_id: number;
+  @Column({ allowNull     : false, type: DataType.BOOLEAN })                              status: boolean;
+  @Column({ allowNull     : true, type: DataType.DATE })                                  stock_in: Date;
+  @Column({ allowNull     : true, type: DataType.DATE })                                  stock_out: Date;
+    // Core fields
+  @Column({ type        : DataType.INTEGER })                                             quantity: number;
+  @Column({ type        : DataType.DECIMAL(10, 2) })                                      unit_price: number;
+  @Column({ type        : DataType.DECIMAL(10, 2) })                                      total_price: number;
+  @Column({ allowNull     : false, type: DataType.ENUM('IN', 'OUT', 'ADJUSTMENT') })      operation_type: 'IN' | 'OUT' | 'ADJUSTMENT';
+  @Column({ allowNull     : false, type: DataType.DATE })                                 operation_date: Date;
+  
   
   // Additional recommended fields
-  @Column({ allowNull: true, type: DataType.STRING(100) })            supplier: string;
-  @Column({ allowNull: true, type: DataType.STRING(100) })            invoice_number: string;
-  @Column({ allowNull: false, type: DataType.ENUM('pending', 'received', 'partial') }) 
-                                                                      reception_status: string;
-  @Column({ allowNull: true, type: DataType.INTEGER })                expected_items: number;
-  @Column({ allowNull: true, type: DataType.INTEGER })                received_items: number;
-  @Column({ allowNull: true, type: DataType.TEXT })                   notes: string;
+  @Column({ allowNull     : true, type: DataType.STRING(100) })                            invoice_number: string;
+  @Column({ allowNull     : true, type: DataType.TEXT })                                   notes: string;
   
-  created_at: Date
-  updated_at: Date
+  created_at              : Date
+  updated_at              : Date
+
+  @DeletedAt // Add this decorator for soft delete tracking
+  deletedAt: Date;
+  @BeforeCreate
+    static calculateTotal(instance: Stock) {
+        instance.total_price = instance.quantity * instance.unit_price;
+    }
+  @BelongsTo(() => Product)                                                                product: Product;
+  @BelongsTo(() => User)                                                                   user: User;
   
-  // Relations
-  // @HasMany(() => Product)                                             products: Product[];
-  @HasMany(() => StockItem)                                           stock_items: StockItem[];
+  
 }
 export default Stock;

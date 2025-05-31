@@ -35,9 +35,9 @@ class SeederInitializer {
         
         //===================== user data
         await UserSeeder.seed();
-        //===================== pos data
-        await ProductSeeder.seed();
-        await OrderSeeder.seed();
+        // //===================== pos data
+        // await ProductSeeder.seed();
+        // await OrderSeeder.seed();
     }
 
     private async handleSeedingError(error: Error) {

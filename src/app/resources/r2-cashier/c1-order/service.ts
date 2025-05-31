@@ -15,6 +15,7 @@ import Order from 'src/app/models/order/order.model';
 import Product from 'src/app/models/product/product.model';
 import ProductType from 'src/app/models/product/type.model';
 import { CreateOrderDto } from './dto';
+import SubTypeProduct from '@app/models/product/sub_type.model';
 
 // ======================================= >> Code Starts Here << ========================== //
 @Injectable()
@@ -148,45 +149,67 @@ export class OrderService {
     // Method for creating an order
     
     async makeOrder(cashierId: number, body: CreateOrderDto): Promise<{ data: Order, message: string }> {
-        // Initializing DB Connection
         const sequelize = new Sequelize(sequelizeConfig);
         let transaction: Transaction;
 
         try {
-            // Open DB Connection
             transaction = await sequelize.transaction();
 
-            // Create an order using method create()
+            // Create an order with all required fields
             const order = await Order.create({
                 cashier_id: cashierId,
                 platform: body.platform,
-                total_price: 0, // Initialize with 0, will update later
+                total_price: 0,
                 receipt_number: await this._generateReceiptNumber(),
-                ordered_at: null, // Will be updated later
+                ordered_at: null,
+                order_methods: body.order_methods || 'dine_in',
+                delivery_methods: body.delivery_methods || 'pickup',
+                payment_methods: body.payment_methods || 'cash'
             }, { transaction });
 
-            // Find Total Price & Order Details
+            // Parse cart items (now contains selling_price)
+            const cartItems = JSON.parse(body.cart);
             let totalPrice = 0;
-            const cartItems = JSON.parse(body.cart); // Assuming cart is a JSON string
 
-            // Loop through cart items and calculate total price
-            for (const [productId, qty] of Object.entries(cartItems)) {
-                const product = await Product.findByPk(parseInt(productId)); // Find product by its ID
+            // Process each cart item
+            for (const item of cartItems) {
+                const product = await Product.findByPk(item.product_id, { transaction });
 
-                if (product) {
-                    // Save to Order Details
-                    await OrderDetails.create({
-                        order_id: order.id,
-                        product_id: product.id,
-                        qty: Number(qty),
-                        unit_price: product.unit_price,
-                    }, { transaction });
-
-                    totalPrice += Number(qty) * product.unit_price; // Add to total price
+                if (!product) {
+                    throw new BadRequestException(`Product with ID ${item.product_id} not found.`);
                 }
+
+                const orderQty = Number(item.quantity);
+
+                // Check stock availability
+                if (product.total_item === null || product.total_item === undefined) {
+                    throw new BadRequestException(`Product ${product.name} has no stock information.`);
+                }
+                if (product.total_item < orderQty) {
+                    throw new BadRequestException(`Product ${product.name} is out of stock or insufficient quantity.`);
+                }
+
+                // Update product stock (total_item)
+                await Product.update(
+                    { total_item: product.total_item - orderQty },
+                    { where: { id: product.id }, transaction }
+                );
+
+                // Save to OrderDetails with both unit_price and selling_price
+                await OrderDetails.create({
+                    order_id: order.id,
+                    product_id: product.id,
+                    qty: orderQty,
+                    unit_price: product.unit_price ?? 0,
+                    selling_price: Number(item.selling_price),
+                    price_difference: Number(item.selling_price) - (product.unit_price ?? 0)
+                }, { transaction });
+
+                // Calculate total using selling_price
+                totalPrice += orderQty * Number(item.selling_price);
             }
 
-            // Update Order with total price and ordered_at timestamp
+            // Update Order with final total price and ordered_at
             await Order.update({
                 total_price: totalPrice,
                 ordered_at: new Date(),
@@ -195,20 +218,21 @@ export class OrderService {
                 transaction,
             });
 
-            // Create notification for this order
+            // Create notification
             await Notifications.create({
                 order_id: order.id,
                 user_id: cashierId,
                 read: false,
             }, { transaction });
 
-            // Get order details for client response
+            // Get order details for response, including subType product name
             const data: Order = await Order.findByPk(order.id, {
                 attributes: ['id', 'receipt_number', 'total_price', 'platform', 'ordered_at'],
                 include: [
                     {
                         model: OrderDetails,
-                        attributes: ['id', 'unit_price', 'qty'],
+                        as: 'details',
+                        attributes: ['id', 'unit_price', 'selling_price', 'qty', 'price_difference'],
                         include: [
                             {
                                 model: Product,
@@ -217,6 +241,11 @@ export class OrderService {
                                     {
                                         model: ProductType,
                                         attributes: ['name'],
+                                    },
+                                    {
+                                        model: SubTypeProduct,
+                                        as: 'subType',  // make sure alias matches model association
+                                        attributes: ['name'],
                                     }
                                 ]
                             },
@@ -224,70 +253,103 @@ export class OrderService {
                     },
                     {
                         model: User,
+                        as: 'cashier',
                         attributes: ['id', 'avatar', 'name'],
-                    },
-                ],
-                transaction, // Ensure this is inside the same transaction
-            });
-
-            // Commit transaction after successful operations
-            await transaction.commit();
-            const currentDateTime = await this.getCurrentDateTimeInCambodia();
-            let htmlMessage = `<b>Order successful!</b>\n`;
-            htmlMessage += `-Invoice number`;
-            htmlMessage += `\u2003៖ ${data.receipt_number}\n`;
-            htmlMessage += `-Total price`;
-            htmlMessage += `\u2003\u2003\u2003៖ ${this.formatPrice(data.total_price)} $\n`;
-            htmlMessage += `-Cashier`;
-            htmlMessage += `\u2003\u2003 ៖ ${data.cashier?.name || ''}\n`;
-            htmlMessage += `-via`;
-            htmlMessage += `\u2003\u2003\u2003 ៖ ${body.platform || ''}\n`;
-            htmlMessage += `-Date\u2003\u2003៖ ${currentDateTime}\n`;
-
-            // Send
-            await this.telegramService.sendHTMLMessage(htmlMessage);
-
-            const notifications = await Notifications.findAll({
-                attributes: ['id', 'read'],
-                include: [
-                    {
-                        model: Order,
-                        attributes: ['id', 'receipt_number', 'total_price', 'ordered_at'],
                     },
                     {
                         model: User,
+                        as: 'customer',
                         attributes: ['id', 'avatar', 'name'],
                     },
-
+                    {
+                        model: User,
+                        as: 'driver',
+                        attributes: ['id', 'avatar', 'name'],
+                    },
                 ],
-                order: [['id', 'DESC']],
+                transaction,
             });
-            const dataNotifications = notifications.map(notification => ({
-                id: notification.id,
-                receipt_number: notification.order.receipt_number,
-                total_price: notification.order.total_price,
-                ordered_at: notification.order.ordered_at,
-                cashier: {
-                    id: notification.user.id,
-                    name: notification.user.name,
-                    avatar: notification.user.avatar
-                },
-                read: notification.read
-            }));
-            this.notificationsGateway.sendOrderNotification({ data: dataNotifications });
+
+            // Commit transaction before sending messages
+            await transaction.commit();
+
+            // Prepare Telegram message with product names and quantities
+            const currentDateTime = await this.getCurrentDateTimeInCambodia();
+            let htmlMessage = `<b>Order successful!</b>\n`;
+            htmlMessage += `- លេខវិក័យបត្រ: ${data.receipt_number}\n`;
+            htmlMessage += `- តម្លៃសរុប: ${this.formatPrice(data.total_price)} ៛\n`;
+            // htmlMessage += `- Cashier: ${data.cashier?.name || ''}\n`;
+            // htmlMessage += `- Platform: ${body.platform || ''}\n`;
+            htmlMessage += `- ថ្ងៃ: ${currentDateTime}\n`;
+            htmlMessage += `- ផលិតផល:\n`;
+
+            // Loop through products in order details
+            if (data.details && data.details.length > 0) {
+                for (const detail of data.details) {
+                    const product = detail.product;
+                    const subTypeName = product?.subType?.name || 'No SubType';
+                    htmlMessage += `  • ${product?.name} (${subTypeName}) x ${detail.qty}\n`;
+                }
+            }
+
+            await this.telegramService.sendHTMLMessage(htmlMessage);
+
+            // Send notifications
+            // const notifications = await Notifications.findAll({
+            //     attributes: ['id', 'read'],
+            //     include: [
+            //         {
+            //             model: Order,
+            //             attributes: ['id', 'receipt_number', 'total_price', 'ordered_at'],
+            //         },
+            //         {
+            //             model: User,
+            //             as: 'cashier',
+            //             attributes: ['id', 'avatar', 'name'],
+            //         },
+            //         {
+            //             model: User,
+            //             as: 'customer',
+            //             attributes: ['id', 'avatar', 'name'],
+            //         },
+            //         {
+            //             model: User,
+            //             as: 'driver',
+            //             attributes: ['id', 'avatar', 'name'],
+            //         },
+            //     ],
+            //     order: [['id', 'DESC']],
+            // });
+
+            // Map notifications with correct user alias (example uses cashier)
+            // const dataNotifications = notifications.map(notification => ({
+            //     id: notification.id,
+            //     receipt_number: notification.order?.receipt_number,
+            //     total_price: notification.order?.total_price,
+            //     ordered_at: notification.order?.ordered_at,
+            //     cashier: {
+            //         id: notification.user?.id,
+            //         name: notification.user?.name,
+            //         avatar: notification.user?.avatar,
+            //     },
+            //     read: notification.read,
+            // }));
+
+            // this.notificationsGateway.sendOrderNotification({ data: dataNotifications });
+
             return { data, message: 'The order has created successfully.' };
 
         } catch (error) {
             if (transaction) {
-                await transaction.rollback(); // Rollback transaction on error
+                await transaction.rollback();
             }
             console.error('Error during order creation:', error);
             throw new BadRequestException('Something went wrong! Please try again later.', 'Error during order creation.');
         } finally {
-            // Close DB connection if necessary
-            await sequelize.close(); // Close sequelize connection
+            await sequelize.close();
         }
     }
+
 
     private formatPrice(price: number): string {
         return new Intl.NumberFormat('en-US', {

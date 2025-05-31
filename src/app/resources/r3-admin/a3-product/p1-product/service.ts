@@ -15,6 +15,7 @@ import { CreateProductDto, UpdateProductDto } from './dto';
 import { List } from './interface';
 import { Fn, Col, Literal } from 'sequelize/types/utils';
 import { of } from 'rxjs';
+import SubTypeProduct from '@app/models/product/sub_type.model';
 export type Orders = Fn | Col | Literal | OrderItem[];
 
 @Injectable()
@@ -23,29 +24,36 @@ export class ProductService {
     constructor(private readonly fileService: FileService) { };
 
     // Method to retrieve the setup data for product types
-    async getSetupData():Promise<any> {
-        // Fetch product types
-       try {
+    async getSetupData(): Promise<any> {
+        try {
             const productTypes = await ProductType.findAll({
                 attributes: ['id', 'name'],
+                include: [{
+                    model: SubTypeProduct,
+                    attributes: ['id', 'name'],
+                    as: 'subTypes'
+                }]
             });
 
-            // Fetch users
             const users = await User.findAll({
                 attributes: ['id', 'name'],
             });
-        return {
-            productTypes,
-            users,
-        };
-       } catch (error) {
-           console.error('Error in setup method:', error); // Log the error for debugging
-           return {
-               status: 'error',
-               message: 'products/setup',
-           };
-        
-       }
+            const sub_type = await SubTypeProduct.findAll({
+                attributes: ['id', 'name', 'image']
+            })
+
+            return {
+                productTypes,
+                users,
+                sub_type
+            };
+        } catch (error) {
+            console.error('Error in setup method:', error);
+            return {
+                status: 'error',
+                message: 'products/setup',
+            };
+        }
     }
 
     async getData(
@@ -54,6 +62,7 @@ export class ProductService {
             limit: number;
             key?: string;
             type?: number;
+            sub_type?: number;
             creator?: number;
             startDate?: string;
             endDate?: string;
@@ -93,13 +102,14 @@ export class ProductService {
                       }
                     : {}),
                 ...(params.type ? { type_id: Number(params.type) } : {}),
+                ...(params.sub_type ? { sub_type_id: Number(params.sub_type) } : {}),
                 ...(params.creator ? { creator_id: Number(params.creator) } : {}),
                 ...(start && end ? { created_at: { [Op.between]: [start, end] } } : {}),
             };
 
 
-            if(params?.type){
-                where["type_id"] = params.type;
+            if(params?.sub_type){
+                where["sub_type_id"] = params.sub_type;
             }
 
             
@@ -107,31 +117,31 @@ export class ProductService {
                 where["creator_id"] = params.creator;
             }
     
-            const sortFieldProcessed = params?.sort_by || 'id'; // Default sorting by 'id'
-            const sortOrderProcessed = ['ASC', 'DESC'].includes((params?.order || 'DESC').toUpperCase())
-                ? params?.order.toUpperCase()
-                : 'DESC';
+            // const sortFieldProcessed = params?.sort_by || 'id'; // Default sorting by 'id'
+            // const sortOrderProcessed = ['ASC', 'DESC'].includes((params?.order || 'DESC').toUpperCase())
+            //     ? params?.order.toUpperCase()
+            //     : 'DESC';
     
             const sort: Orders = [];
             let additionalWhere: any = {};
     
-            switch (sortFieldProcessed) {
-                // case 'type_id':
-                //     sort.push([col('type_id'), sortOrderProcessed]);
-                //     break;
-                case 'name':
-                    sort.push([col('name'), sortOrderProcessed]);
-                    break;
-                case 'unit_price':
-                    sort.push([col('unit_price'), sortOrderProcessed]);
-                    break;
-                case 'total_sale':
-                    sort.push([literal('"total_sale"'), sortOrderProcessed]);
-                    break;
-                default:
-                    sort.push([sortFieldProcessed, sortOrderProcessed]);
-                    break;
-            }
+            // switch (sortFieldProcessed) {
+            //     // case 'type_id':
+            //     //     sort.push([col('type_id'), sortOrderProcessed]);
+            //     //     break;
+            //     case 'name':
+            //         sort.push([col('name'), sortOrderProcessed]);
+            //         break;
+            //     case 'unit_price':
+            //         sort.push([col('unit_price'), sortOrderProcessed]);
+            //         break;
+            //     case 'total_sale':
+            //         sort.push([literal('"total_sale"'), sortOrderProcessed]);
+            //         break;
+            //     default:
+            //         sort.push([sortFieldProcessed, sortOrderProcessed]);
+            //         break;
+            // }
     
             // Retrieve products with associated product types and users
             const { rows, count } = await Product.findAndCountAll({
@@ -142,6 +152,7 @@ export class ProductService {
                     'image',
                     'unit_price',
                     'created_at',
+                    'total_item',
                     [
                         literal(`(
                         SELECT SUM(qty) 
@@ -261,11 +272,19 @@ export class ProductService {
         const data = await Product.findByPk(product.id, {
             attributes: ['id', 'code', 'name', 'image', 'unit_price', 'created_at',
                 [literal(`(SELECT COUNT(*) FROM order_details AS od WHERE od.product_id = "Product"."id" )`),
-                    'total_sale',]],
+                    'total_sale',],'sub_type_id'],
             include: [
                 {
                     model: ProductType,
                     attributes: ['id', 'name']
+                },
+                {
+                    model: SubTypeProduct,
+                    attributes: ['id', 'name'],
+                    include: [{
+                        model: ProductType,
+                        attributes: ['id', 'name']
+                    }]
                 },
                 {
                     model: OrderDetails,

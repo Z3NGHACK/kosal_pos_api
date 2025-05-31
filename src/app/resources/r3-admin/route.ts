@@ -7,6 +7,7 @@ import { SaleModule }           from './a2-sale/module';
 import { ProductModule }        from './a3-product/p1-product/module';
 import { ProductTypeModule }    from './a3-product/p2-type/module';
 import { UserModule }           from './a4-user/module';
+import { StockModule } from './a5_stock/module';
 
 export const adminRoutes: Routes = [
     {
@@ -25,9 +26,12 @@ export const adminRoutes: Routes = [
         path: 'products/types',
         module: ProductTypeModule
     },
-   
     {
         path: 'users',
         module: UserModule
+    },
+    {
+        path: 'stock',
+        module: StockModule
     },
 ];

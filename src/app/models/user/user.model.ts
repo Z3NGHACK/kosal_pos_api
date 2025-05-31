@@ -11,6 +11,7 @@ import Product      from '../product/product.model';
 import UserRoles    from './user_roles.model';
 import Role         from './role.model';
 import UserOTP      from './user_otps.model';
+import Stock from '../product/stock.model';
 
 @Table({ tableName: 'user', createdAt: 'created_at', updatedAt: 'updated_at', deletedAt: 'deleted_at', paranoid: true })
 // User Model
@@ -53,6 +54,7 @@ class User extends Model<User> {
     
     // ===========================================================================================>> Many to Many
     @BelongsToMany(() => Role, () => UserRoles)                                                     roles: Role[];
+    @HasMany(() => Stock)                                                                           stocks: Stock[];
 }
 
 export default User;

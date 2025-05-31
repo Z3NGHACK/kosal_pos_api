@@ -22,8 +22,5 @@ export class UpdateProductTypeDto {
 
   @IsString()
   @IsNotEmpty()
-  @IsBase64Image({
-    message: "Invalid image format. Image must be base64 encoded JPEG or PNG.",
-  })
   image: string;
 }
