@@ -43,8 +43,6 @@ export class AuthService {
                     ],
                     is_active: ActiveEnum.ACTIVE
                 },
-                attributes: ['id', 'name', 'avatar', 'phone', 'email', 'password', 'created_at'
-                ],
                 include: [Role]
             });
         } catch (error) {

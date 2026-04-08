@@ -1,5 +1,5 @@
 import { IsBase64Image } from '@app/core/decorators/base64-image.decorator'
-import { IsArray, IsBoolean, IsNotEmpty, IsOptional, IsString, Matches, MinLength } from 'class-validator'
+import { IsArray, IsBoolean, IsNotEmpty, IsOptional, IsString, Length, Matches, MinLength } from 'class-validator'
 export class CreateCustomerDto {
     @IsString()
     @IsNotEmpty()
@@ -9,6 +9,9 @@ export class CreateCustomerDto {
     @IsArray()
     role_ids: number[];
 
+    @IsString()
+    @IsNotEmpty({ message: 'Phone number is required' })
+    @Length(8, 15, { message: 'Phone must be between 8-15 characters' })
     @Matches(/^(\+855|0)[1-9]\d{7,8}$/, {
         message: 'Phone must be valid Cambodia phone number'
     })

@@ -1,93 +1,98 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import * as TelegramBot from 'node-telegram-bot-api';
+import TelegramBot from 'node-telegram-bot-api';
 
 @Injectable()
 export class TelegramService implements OnModuleInit {
   private bot: TelegramBot;
   private readonly logger = new Logger(TelegramService.name);
   private readonly chatId: string;
+  private isEnabled: boolean = true;
 
   constructor() {
-    const token = process.env.TELEGRAM_BOT_TOKEN || '7894587752:AAGSvn5q5I8KqJjfs78axiILzHybMAZ6O6k';
-    this.chatId = process.env.TELEGRAM_CHAT_ID || '-1002533975302';
+    // DISABLE TELEGRAM IN DEVELOPMENT
+    if (process.env.NODE_ENV === 'development' || process.env.DISABLE_TELEGRAM === 'true') {
+      this.isEnabled = false;
+      this.logger.log('Telegram notifications are disabled (development mode)');
+      return;
+    }
+
+    const token = process.env.TELEGRAM_BOT_TOKEN;
+    this.chatId = process.env.TELEGRAM_CHAT_ID;
+    
+    // Check if tokens are configured
+    if (!token || !this.chatId) {
+      this.isEnabled = false;
+      this.logger.warn('Telegram tokens not configured, notifications disabled');
+      return;
+    }
     
     try {
-      // Initialize bot without starting polling
+      // this.bot = new TelegramBot(token, { 
+      //   polling: false,
+      //   request: {
+      //     timeout: 10000,
+      //   }
+      // });
+      
       this.bot = new TelegramBot(token, { polling: false });
       this.logger.log('Telegram bot initialized successfully');
     } catch (error) {
-      this.handleInitializationError(error);
+      this.logger.error(`Error initializing Telegram bot: ${error.message}`);
+      this.isEnabled = false;
     }
   }
 
-  onModuleInit() {
-    // Test the connection when the module initializes
-    this.testConnection().catch(error => {
-      this.logger.error(`Failed to verify Telegram connection: ${error.message}`);
-    });
-  }
-
-  private async testConnection(): Promise<void> {
+  async onModuleInit() {
+    if (!this.isEnabled) return;
+    
     try {
       const me = await this.bot.getMe();
       this.logger.log(`Connected to Telegram as: ${me.username}`);
     } catch (error) {
-      throw new Error(`Could not verify Telegram bot connection: ${error.message}`);
-    }
-  }
-
-  private handleInitializationError(error: any) {
-    this.logger.error(`Error initializing Telegram bot: ${error.message}`);
-    if (error.code === 'ETELEGRAM') {
-      this.logger.error('This may be due to an incorrect bot token');
+      this.logger.warn(`Could not verify Telegram connection: ${error.message}`);
+      this.logger.warn('Telegram notifications will be disabled');
+      this.isEnabled = false;
     }
   }
 
   async sendHTMLMessage(htmlText: string): Promise<void> {
-    const messageOptions: TelegramBot.SendMessageOptions = {
-      parse_mode: 'HTML'
-    };
+    if (!this.isEnabled) {
+      // Silent fail in development
+      if (process.env.NODE_ENV === 'development') {
+        this.logger.debug('Telegram message suppressed in development');
+        return;
+      }
+      return;
+    }
 
     try {
-      await this.bot.sendMessage(this.chatId, htmlText, messageOptions);
+      await this.bot.sendMessage(this.chatId, htmlText, { parse_mode: 'HTML' });
       this.logger.log('HTML message sent successfully');
     } catch (error) {
-      this.handleSendMessageError(error);
-      throw error; // Rethrow to allow calling code to handle the error
+      this.logger.error(`Error sending message to Telegram: ${error.message}`);
+      // Don't throw - just log the error
     }
   }
 
   async sendDocument(fileBuffer: Buffer, fileName: string, caption?: string): Promise<void> {
-    try {
-      const documentOptions: TelegramBot.SendDocumentOptions = {
-        caption: caption || undefined,
-      };
+    if (!this.isEnabled) {
+      if (process.env.NODE_ENV === 'development') {
+        this.logger.debug(`Telegram document suppressed in development: ${fileName}`);
+        return;
+      }
+      return;
+    }
 
+    try {
       await this.bot.sendDocument(
         this.chatId,
         fileBuffer,
-        documentOptions,
+        { caption: caption || undefined },
         { filename: fileName }
       );
-
       this.logger.log('Document sent successfully');
     } catch (error) {
-      this.handleSendDocumentError(error);
-      throw error; // Rethrow to allow calling code to handle the error
-    }
-  }
-
-  private handleSendDocumentError(error: any) {
-    this.logger.error(`Error sending document to Telegram: ${error.message}`);
-    if (error.response && error.response.body) {
-      this.logger.error(`Telegram API error: ${JSON.stringify(error.response.body)}`);
-    }
-  }
-
-  private handleSendMessageError(error: any) {
-    this.logger.error(`Error sending message to Telegram: ${error.message}`);
-    if (error.response && error.response.body) {
-      this.logger.error(`Telegram API error: ${JSON.stringify(error.response.body)}`);
+      this.logger.error(`Error sending document to Telegram: ${error.message}`);
     }
   }
 }

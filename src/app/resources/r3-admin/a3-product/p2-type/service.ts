@@ -176,50 +176,54 @@ export class ProductTypeService {
   }
 
   async getSubData() {
-    try {
-      const data = await SubTypeProduct.findAll({
-        attributes: ["id", "name", "image", "product_type_id", "created_at", "updated_at"],
-        include: [
-          {
-            model: Product,
-            attributes: ["id"], // Just need id for counting
-            required: false
-          },
-          {
-            model: ProductType,
-            attributes: ["id", "name", "image"],
-            required: true
-          }
-        ],
-        order: [
-          ["productType", "name", "ASC"],
-          ["name", "ASC"]
-        ]
-      });
+      try {
+          const shops = await SubTypeProduct.findAll({
+              attributes: ["id", "name", "image", "created_at", "updated_at"],
+              include: [
+                  {
+                      model: Product,
+                      attributes: ["id"],        // Only need count
+                      required: false,
+                      where: {                   // Optional: only count active products if you want
+                          // is_active: true     // add this column later if needed
+                      }
+                  }
+              ],
+              order: [
+                  ["name", "ASC"]               // Just sort by shop name
+              ]
+          });
 
-      // Transform data to include counts and flatten structure
-      const result = data.map(subtype => ({
-        ...subtype.get({ plain: true }),
-        product_count: subtype.products ? subtype.products.length : 0,
-        product_type: subtype.productType // Already included from the query
-      }));
+          // Transform data to include product count per shop
+          const result = shops.map(shop => {
+              const plainShop = shop.get({ plain: true });
 
-      const totals = {
-        products: await Product.count(),
-        subtypes: await SubTypeProduct.count()
-      };
+              return {
+                  ...plainShop,
+                  product_count: shop.products ? shop.products.length : 0,
+                  // Removed product_type because shops are no longer linked to types
+              };
+          });
 
-      return {
-        data: result,
-        meta: {
-          ...totals,
-          count: result.length
-        }
-      };
+          // Optional: Get total statistics
+          const totals = {
+              total_products: await Product.count(),
+              total_shops: await SubTypeProduct.count(),
+              total_types: await ProductType.count()
+          };
 
-    } catch (error) {
-      throw new BadRequestException('admin/product/subtype/getData', error);
-    }
+          return {
+              data: result,
+              meta: {
+                  ...totals,
+                  count: result.length
+              }
+          };
+
+      } catch (error) {
+          console.error('Error in getSubData:', error);
+          throw new BadRequestException('Failed to fetch shop data', error.message);
+      }
   }
   async createSub(data: {
     name: string;
@@ -237,7 +241,7 @@ export class ProductTypeService {
     const subType = await SubTypeProduct.create({
       name: data.name,
       image: data.image,
-      product_type_id: data.product_type_id
+      // product_type_id: data.product_type_id
     });
     return subType;
   }

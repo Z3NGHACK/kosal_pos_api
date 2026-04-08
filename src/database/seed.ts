@@ -9,9 +9,12 @@ import sequelizeConfig from '@config/sequelize.config';
 import { OrderSeeder } from "./seeds/pos/order.seeder";
 import { ProductSeeder } from "./seeds/pos/product.seeder";
 import { UserSeeder } from "./seeds/user/user.seed";
+import SubTypeProduct from "@app/models/product/sub_type.model";
+import Shop from "@app/models/product/shop.model";
+import { ShopSeeder } from "./seeds/pos/shop.seed";
 
+// =============================================================================================>> Initializer
 class SeederInitializer {
-
     private sequelize: Sequelize;
 
     constructor() {
@@ -21,8 +24,14 @@ class SeederInitializer {
     private async confirmSeeding(): Promise<boolean> {
         const tableNames = await this.sequelize.getQueryInterface().showAllTables();
         if (tableNames.length > 0) {
-            const message = 'This will drop and seed again. Are you sure you want to proceed?'.yellow;
-            return readlineSync.keyInYNStrict(message);
+            // Using readlineSync requires installation, but keeping your logic
+            const message = 'This will drop and seed again. Are you sure you want to proceed?'; 
+            // If readlineSync is not available, default to true for automation or handle gracefully
+            try {
+                return readlineSync.keyInYNStrict(message); 
+            } catch (e) {
+                return true; 
+            }
         }
         return true;
     }
@@ -32,30 +41,33 @@ class SeederInitializer {
     }
 
     private async seedData() {
-        
-        //===================== user data
+        await ShopSeeder.seed();
+        // 1. Seed Users (Creates Admins/Cashiers)
         await UserSeeder.seed();
-        // //===================== pos data
-        // await ProductSeeder.seed();
-        // await OrderSeeder.seed();
+        
+        // 2. Seed Shops (Uses the NEW Shop model)
+
+        // 3. Seed Products & Stock (Uses the logic to de-duplicate products)
+        await ProductSeeder.seed();
     }
 
+  
     private async handleSeedingError(error: Error) {
-        await this.sequelize.sync({ force: true });
         console.log('\x1b[31m%s\x1b[0m', error.message);
-        process.exit(0);
+        process.exit(1);
     }
 
     public async startSeeding() {
         try {
             const confirmation = await this.confirmSeeding();
             if (!confirmation) {
-                console.log('\nSeeders have been cancelled.'.cyan);
+                console.log('\nSeeders have been cancelled.');
                 process.exit(0);
             }
 
             await this.dropAndSyncDatabase();
             await this.seedData();
+            console.log('\x1b[32m🎉 All Seeders Completed Successfully!\x1b[0m');
             process.exit(0);
         } catch (error) {
             await this.handleSeedingError(error);

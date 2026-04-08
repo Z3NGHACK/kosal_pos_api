@@ -6,6 +6,8 @@ import StockDecorator from "@app/core/decorators/user.decorator";
 import Stock from "@app/models/user/user.model";
 import { CreateStockDto, UpdateStockDto } from "./dto";
 import { StockService } from "./service";
+import UserDecorator from "@app/core/decorators/user.decorator";
+import { User } from "node-telegram-bot-api";
 
 @Controller()
 export class StockController {
@@ -13,6 +15,26 @@ export class StockController {
     constructor(
         private stockService: StockService,
     ) { };
+
+
+    // Confirm draft transaction
+    @Post('confirm')
+    async confirmDraftTransaction(
+        @Body() data: { invoiceNumber: string },
+        @UserDecorator() auth: User,
+    ) {
+        console.log('Received body:', data);
+        console.log('Invoice number:', data.invoiceNumber);
+        return await this.stockService.confirmDraftTransaction(data.invoiceNumber, auth.id);
+    }
+
+    // Cancel draft transaction
+    @Put('cancel')
+    async cancelDraftTransaction(
+        @Body() body: { invoiceNumber: string },
+    ) {
+        return await this.stockService.cancelDraftTransaction(body.invoiceNumber);
+    }
 
     @Get('setup')
     async setUp(){
@@ -22,14 +44,13 @@ export class StockController {
     // stock.controller.ts
     @Get()
         async getData(
-        @Query('search') search: string,
-        @Query('sortBy') sortBy: string,
-        @Query('sortOrder') sortOrder: 'asc' | 'desc',
-        @StockDecorator() auth: Stock,
-        @Query('delete') includeDeleted: boolean = false,
+            @Query('search') search: string,
+            @Query('sortBy') sortBy: string,
+            @Query('sortOrder') sortOrder: 'asc' | 'desc',
+            @StockDecorator() auth: Stock,
+            @Query('delete') includeDeleted: boolean = false,
         ) {
-            console.log(includeDeleted)
-        return await this.stockService.getData(search, sortBy, sortOrder, includeDeleted);
+            return await this.stockService.getData(search, sortBy, sortOrder, includeDeleted);
     }
 
     @Get(':id')
@@ -44,6 +65,7 @@ export class StockController {
                 id: number;
                 unit_price: number;
                 quantity?: number;
+                shop_id: number;
             }>;
             operationType?: 'IN' | 'OUT' | 'ADJUSTMENT';
             notes: string
@@ -100,5 +122,4 @@ export class StockController {
     ) {
         return this.stockService.duplicateStockByInvoice(invoice_number, user.id);
     }
-
 }

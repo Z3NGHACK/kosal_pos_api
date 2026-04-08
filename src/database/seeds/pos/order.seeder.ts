@@ -32,8 +32,8 @@ export class OrderSeeder {
     }
 
     private static async seedOrders() {
-        const ordersData = [];
-         const DELIVERY_METHODS = [
+        
+        const DELIVERY_METHODS = [
             DeliveryMethodEnum.PICKUP,
             DeliveryMethodEnum.INSTANT,
             DeliveryMethodEnum.CAR,
@@ -52,101 +52,101 @@ export class OrderSeeder {
             PaymentMethodEnum.ONLINE,
             PaymentMethodEnum.BANKTRANSFER
         ];
-        
-        // Get users with their roles (properly included)
-        const users = await User.findAll({
-            include: [{
-                model: UserRoles,
-                as: 'role', // Make sure this matches your association alias
-                include: [{
-                    model: Role,
-                    as: 'role' // Make sure this matches your association alias
-                }]
-            }]
-        });
         const CustomerFeedback = [
             'Fast Delivery', 'Good item quality and cheap price', 'Good service'
         ]
 
-        // Filter users by role
-        const cashiers = users.filter(user => 
-            user.role?.some(userRole => userRole.role?.slug === 'cashier')
-        );
-        const customers = users.filter(user => 
-            user.role?.some(userRole => userRole.role?.slug === 'customer')
-        );
-        const drivers = users.filter(user => 
-            user.role?.some(userRole => userRole.role?.slug === 'driver')
-        );
+        const ordersData = [];
 
-        // Make sure we have at least one cashier
-        if (cashiers.length === 0) {
-            throw new Error('No users with cashier role found');
-        }
+        // ─────────────────────────────────────
+        //  Define time buckets with weights
+        // ─────────────────────────────────────
+        const timeBuckets = [
+            // Recent - this week & this month
+            { weight: 18, startDaysAgo: 7,   endDaysAgo: 0,   label: "last 7 days" },
+            { weight: 22, startDaysAgo: 30,  endDaysAgo: 8,   label: "Feb 1–23" },
+            // 2–3 months ago
+            { weight: 25, startDaysAgo: 120, endDaysAgo: 31,  label: "Dec 2025 – Jan 2026" },
+            // 4–6 months ago
+            { weight: 20, startDaysAgo: 180, endDaysAgo: 121, label: "Sep–Nov 2025" },
+        ];
 
-        for (let i = 1; i <= 20; i++) {
-            const receiptNumber = await OrderSeeder.generateReceiptNumber();
-            const deliveryMethod = DELIVERY_METHODS[Math.floor(Math.random() * DELIVERY_METHODS.length)];
-            const orderMethods = ORDER_METHODS[Math.floor(Math.random() * ORDER_METHODS.length)];
-            const paymentMethods = PAYMENT_METHODS[Math.floor(Math.random() * PAYMENT_METHODS.length)];
-            const customerFeedback = CustomerFeedback[Math.floor(Math.random() * CustomerFeedback.length)];
+        const now = new Date("2026-03-02T12:00:00+07:00"); // fixed reference date
 
-            // Get the status ONCE and use it for both logic and saving
-            const status = this.getRandomOrderStatus();
-            
-            let customerAccept = false;
-            let delivererAccept = false;
-            
-            if (status === OrderStatusEnum.COMPLETED ) {
-                customerAccept = true;
-                delivererAccept = true;
-            } else if (status === OrderStatusEnum.CANCELLED || status === OrderStatusEnum.DELIVERED) {
-                customerAccept = false;
-                delivererAccept = true;
-            } else if (status === OrderStatusEnum.ONGOING || status === OrderStatusEnum.REJECTED) {
-                customerAccept = false;
-                delivererAccept = false;
-            }
-            
-            const orderData: any = {
-                receipt_number: receiptNumber+'',
-                cashier_id: cashiers[Math.floor(Math.random() * cashiers.length)].id,
-                total_price: 0,
-                ordered_at: new Date(),
-                status: status, // Use the SAME status we used for the logic above
-                platform: ['Web', 'Mobile'][Math.floor(Math.random() * 2)],
-                delivery_methods: deliveryMethod,
-                order_methods: orderMethods,
-                payment_methods: paymentMethods,
-                customer_accept: customerAccept,
-                deliverer_accept: delivererAccept,
-                customer_feedback: customerFeedback
-            };
+        // Get users once (same as before)
+        const users = await User.findAll({
+            include: [{
+                model: UserRoles,
+                as: 'role',
+                include: [{ model: Role, as: 'role' }]
+            }]
+        });
 
+        // const cashiers = users.filter(u => u.role?.some(ur => ur.role?.slug === 'cashier'));
+        // const customers = users.filter(u => u.role?.some(ur => ur.role?.slug === 'customer'));
+        // const drivers  = users.filter(u => u.role?.some(ur => ur.role?.slug === 'driver'));
 
-            // Only assign customer for 80% of orders (must have customer role)
-            if (customers.length > 0) {  // Remove the random check
-                orderData.customer_id = customers[Math.floor(Math.random() * customers.length)].id;
-            }
+        // if (cashiers.length === 0) throw new Error('No cashiers found');
 
-            // Only assign driver for delivery orders (must have driver role)
-            if (
-                [DeliveryMethodEnum.CAR, DeliveryMethodEnum.MOTOR].includes(deliveryMethod) && 
-                drivers.length > 0
-            ) {
-                orderData.driver_id = drivers[Math.floor(Math.random() * drivers.length)].id;
-            }
+        // let orderCounter = 1;
 
-            ordersData.push(orderData);
-        }
+        // for (const bucket of timeBuckets) {
+        //     for (let i = 0; i < bucket.weight; i++) {
+        //         const daysAgo = Math.floor(Math.random() * (bucket.endDaysAgo - bucket.startDaysAgo + 1))
+        //                        + bucket.startDaysAgo;
 
-        try {
-            await Order.bulkCreate(ordersData);
-            console.log('\x1b[32mOrders data inserted successfully.');
-        } catch (error) {
-            console.error('Error seeding orders:', error);
-            throw error;
-        }
+        //         const orderedAt = new Date(now);
+        //         orderedAt.setDate(now.getDate() - daysAgo);
+        //         // Add some random hour/minute variation (optional but realistic)
+        //         orderedAt.setHours(Math.floor(Math.random() * 14) + 8, Math.floor(Math.random() * 60), 0, 0);
+
+        //         const receiptNumber = await this.generateReceiptNumber();
+
+        //         const deliveryMethod = DELIVERY_METHODS[Math.floor(Math.random() * DELIVERY_METHODS.length)];
+        //         const orderMethod   = ORDER_METHODS[Math.floor(Math.random() * ORDER_METHODS.length)];
+        //         const paymentMethod = PAYMENT_METHODS[Math.floor(Math.random() * PAYMENT_METHODS.length)];
+        //         const feedback      = CustomerFeedback[Math.floor(Math.random() * CustomerFeedback.length)];
+
+        //         const status = this.getRandomOrderStatus();
+
+        //         let customerAccept = false;
+        //         let delivererAccept = false;
+        //         if (status === OrderStatusEnum.COMPLETED) {
+        //             customerAccept = delivererAccept = true;
+        //         } else if (status === OrderStatusEnum.DELIVERED || status === OrderStatusEnum.CANCELLED) {
+        //             delivererAccept = true;
+        //         }
+
+        //         const orderData: any = {
+        //             receipt_number: receiptNumber + '',
+        //             cashier_id: cashiers[Math.floor(Math.random() * cashiers.length)].id,
+        //             total_price: 0, // will be updated later
+        //             ordered_at: orderedAt,
+        //             status,
+        //             platform: Math.random() > 0.5 ? 'Web' : 'Mobile',
+        //             delivery_methods: deliveryMethod,
+        //             order_methods: orderMethod,
+        //             payment_methods: paymentMethod,
+        //             customer_accept: customerAccept,
+        //             deliverer_accept: delivererAccept,
+        //             customer_feedback: feedback,
+        //         };
+
+        //         if (customers.length > 0 && Math.random() > 0.2) {
+        //             orderData.customer_id = customers[Math.floor(Math.random() * customers.length)].id;
+        //         }
+
+        //         if ([DeliveryMethodEnum.CAR, DeliveryMethodEnum.MOTOR].includes(deliveryMethod) && drivers.length > 0) {
+        //             orderData.driver_id = drivers[Math.floor(Math.random() * drivers.length)].id;
+        //         }
+
+        //         ordersData.push(orderData);
+        //         orderCounter++;
+        //     }
+        // }
+
+        await Order.bulkCreate(ordersData);
+        console.log(`\x1b[32mCreated ${ordersData.length} orders with varied dates.`);
     }
 
     private static getRandomOrderStatus(): OrderStatusEnum {

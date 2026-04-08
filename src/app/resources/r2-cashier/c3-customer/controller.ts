@@ -1,10 +1,11 @@
 // ===========================================================================>> Core Library
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query } from '@nestjs/common';
 
 // ===========================================================================>> Custom Library
 import UserDecorator from '@app/core/decorators/user.decorator';
 import User from '@app/models/user/user.model';
 import { CustomerService } from './service';
+import { CreateCustomerDto, UpdateCustomerDto } from '../c1-order/DTO';
 
 @Controller()
 export class CustomerController {
@@ -34,11 +35,40 @@ export class CustomerController {
         @Param('status') status: number,
         @Body() body: any // Add this to get feedback and rating
     ) {
-        
-        console.log(id)
-        console.log(status)
-        console.log(body)
         return await this._service.updateOrder(id, status, body);
     }
     
+    // =============================================
+    // CUSTOMER ROUTES
+    // =============================================
+
+    @Get('customers')
+    async listCustomers(
+        @Query('search') search?: string,
+        @Query('has_active_loans') hasActiveLoans?: string,
+        @Query('is_active') isActive?: string
+    ) {
+        const filters: any = {};
+        if (search) filters.search = search;
+        if (hasActiveLoans) filters.has_active_loans = hasActiveLoans === 'true';
+        if (isActive) filters.is_active = isActive === 'true';
+        
+        console.log('search', search)
+        console.log('hasActiveLoans', hasActiveLoans)
+        console.log('isActive', isActive)
+        return await this._service.listCustomers(filters);
+    }
+    @Get('customers/:id')
+    async viewCustomer(@Param('id') id: number) {
+        return await this._service.viewCustomer(id);
+    }
+    @Post('customers')
+    async createCustomer(@Body() body: CreateCustomerDto) {
+        return await this._service.createCustomer(body);
+    }
+
+    @Put('customers/:id')
+    async updateCustomer(@Param('id') id: number, @Body() body: UpdateCustomerDto) {
+        return await this._service.updateCustomer(id, body);
+    }
 }

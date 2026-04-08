@@ -49,11 +49,20 @@ export class ProductController {
     async view(@Param('id', ParseIntPipe) id: number) {
         return await this._service.view(id);
     }
+    @Get('/:id/stock')
+    async getRestockHistory(@Param('id', ParseIntPipe) id: number) {
+        return await this._service.getRestockHistory(id);
+    }
 
-    @Post()
+
+    @Post(':user_shop_id')
     @UsePipes(ProductTypeExistsPipe)
-    async create(@Body() body: any, @UserDecorator() auth: User,): Promise<{ data: Product, message: string }> {
-        return await this._service.create(body, auth.id);
+    async create(
+        @Body() body: any, 
+        @UserDecorator() auth: User,
+        @Param('user_shop_id') user_shop_id: number
+    ): Promise<{ data: Product, message: string }> {
+        return await this._service.create(body, auth.id, user_shop_id);
     }
 
     @Put(':id')
@@ -68,5 +77,22 @@ export class ProductController {
     @Delete(':id')
     async delete(@Param('id') id: number): Promise<{ message: string }> {
         return await this._service.delete(id);
+    }
+    
+    @Post('stock/correct')
+    async correctStockQuantity(
+        @Body() data: {
+            productId: number;
+            shopId: number;
+            currentQuantity: number;
+            reason: string;
+            notes?: string;
+        },
+        @UserDecorator() auth: User,
+    ) {
+        return await this._service.correctStockQuantity({
+            ...data,
+            userId: auth.id
+        });
     }
 }

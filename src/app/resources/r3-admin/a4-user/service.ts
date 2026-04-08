@@ -21,6 +21,91 @@ export class UserService {
 
     constructor(private readonly fileService: FileService) { };
 
+
+    async create(body: CreateUserDto, userId: number): Promise<Create> {
+        let user: User;
+        try {
+
+            // Check if a user with the same phone or email already exists
+            user = await User.findOne({
+                where: {
+                    [Op.or]: [
+                        { phone: body.phone },
+                        { email: body.email }
+                    ]
+                }
+            });
+        } catch (error) {
+            throw new BadRequestException('Something went wrong. Please try again later.', 'Error Query');
+        }
+
+        // If user already exists, throw an error
+        if (user) {
+            throw new BadRequestException('Email or phone already exists!');
+        }
+
+        // Upload the avatar image to the file service
+        const result = await this.fileService.uploadBase64Image('user', body.avatar);
+        if (result.error) {
+            throw new BadRequestException(result.error);
+        }
+        // Set the avatar to the file URI returned from the file service
+        body.avatar = result.file.uri;
+
+        let createdUser;
+        // Create the new user in the database
+        try {
+            createdUser = await User.create({
+                name: body.name,
+                avatar: body.avatar,
+                phone: body.phone,
+                email: body.email,
+                password: body.password,
+                creator_id: userId
+            });
+        } catch (err) {
+            console.error('Error creating user:', err); // Log the error
+            throw new BadRequestException('Failed to create user');
+        }
+
+        // Assign roles to the user by creating entries in the UserRoles table
+        if (body.role_ids && body.role_ids.length > 0) {
+            const userRoles = body.role_ids.map((roleId, index) => ({
+                user_id: createdUser.id,
+                role_id: roleId,
+                added_id: userId, // The creator who added the roles
+                created_at: new Date(),
+                is_default: index === 0 // Set is_default to true only for the first role
+            }));
+
+            await UserRoles.bulkCreate(userRoles);
+        }
+
+        // Fetch the created user data including the roles for response
+        const data = await User.findByPk(createdUser.id, {
+            attributes: ['id', 'name', 'avatar', 'phone', 'email', 'is_active', 'created_at'],
+            include: [
+                {
+                    model: UserRoles,
+                    attributes: ['id', 'role_id', 'is_default'], // Including is_default in the response
+                    include: [
+                        {
+                            model: Role,
+                            attributes: ['id', 'name'],
+                        }
+                    ]
+                }
+            ],
+        });
+
+        // Format the response
+        const dataFormat: Create = {
+            data: data,
+            message: "User has been created"
+        };
+
+        return dataFormat;
+    }
     async setup(): Promise<{ roles: { id: number; name: string }[] }> {
         const roles = await Role.findAll({
             attributes: ['id', 'name'],
@@ -252,91 +337,6 @@ export class UserService {
                 asCustomer: customerSales
             } 
         };
-    }
-
-    async create(body: CreateUserDto, userId: number): Promise<Create> {
-        let user: User;
-        try {
-
-            // Check if a user with the same phone or email already exists
-            user = await User.findOne({
-                where: {
-                    [Op.or]: [
-                        { phone: body.phone },
-                        { email: body.email }
-                    ]
-                }
-            });
-        } catch (error) {
-            throw new BadRequestException('Something went wrong. Please try again later.', 'Error Query');
-        }
-
-        // If user already exists, throw an error
-        if (user) {
-            throw new BadRequestException('Email or phone already exists!');
-        }
-
-        // Upload the avatar image to the file service
-        const result = await this.fileService.uploadBase64Image('user', body.avatar);
-        if (result.error) {
-            throw new BadRequestException(result.error);
-        }
-        // Set the avatar to the file URI returned from the file service
-        body.avatar = result.file.uri;
-
-        let createdUser;
-        // Create the new user in the database
-        try {
-            createdUser = await User.create({
-                name: body.name,
-                avatar: body.avatar,
-                phone: body.phone,
-                email: body.email,
-                password: body.password,
-                creator_id: userId
-            });
-        } catch (err) {
-            console.error('Error creating user:', err); // Log the error
-            throw new BadRequestException('Failed to create user');
-        }
-
-        // Assign roles to the user by creating entries in the UserRoles table
-        if (body.role_ids && body.role_ids.length > 0) {
-            const userRoles = body.role_ids.map((roleId, index) => ({
-                user_id: createdUser.id,
-                role_id: roleId,
-                added_id: userId, // The creator who added the roles
-                created_at: new Date(),
-                is_default: index === 0 // Set is_default to true only for the first role
-            }));
-
-            await UserRoles.bulkCreate(userRoles);
-        }
-
-        // Fetch the created user data including the roles for response
-        const data = await User.findByPk(createdUser.id, {
-            attributes: ['id', 'name', 'avatar', 'phone', 'email', 'is_active', 'created_at'],
-            include: [
-                {
-                    model: UserRoles,
-                    attributes: ['id', 'role_id', 'is_default'], // Including is_default in the response
-                    include: [
-                        {
-                            model: Role,
-                            attributes: ['id', 'name'],
-                        }
-                    ]
-                }
-            ],
-        });
-
-        // Format the response
-        const dataFormat: Create = {
-            data: data,
-            message: "User has been created"
-        };
-
-        return dataFormat;
     }
 
     private isValidBase64(str: string): boolean {

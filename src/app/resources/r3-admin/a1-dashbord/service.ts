@@ -2,7 +2,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 
 // ===========================================================================>> Third Party Library
-import { col, fn, Op, Sequelize, where } from 'sequelize';
+import { col, fn, Op, Sequelize, where, literal } from 'sequelize';
 
 // ===========================================================================>> Custom Library
 import { RoleEnum } from '@app/enums/role.enum';
@@ -13,6 +13,7 @@ import ProductType from '@app/models/product/type.model';
 import Role from '@app/models/user/role.model';
 import UserRoles from '@app/models/user/user_roles.model';
 import User from '@app/models/user/user.model';
+import Shop from '@app/models/product/shop.model';
 
 @Injectable()
 export class DashboardService {
@@ -138,7 +139,8 @@ export class DashboardService {
                 totalOrder,
                 totalSaleDayOfWeek,
                 productTypesWithProductCounts,
-                cashiers
+                cashiers,
+                salesByShop,
             ] = await Promise.all([
                 this.countProduct(dataFilter),
                 this.countProductType(dataFilter),
@@ -146,7 +148,8 @@ export class DashboardService {
                 this.countOrder(dataFilter),
                 this.findDataSaleDayOfWeek(filters),
                 this.findProductTypeWithProductHaveUsed(filters),
-                this.findCashierAndTotalSale(filters)
+                this.findCashierAndTotalSale(filters),
+                this.findSalesByShop(filters),
             ]);
 
             let currentPeriodFilter: any;
@@ -227,9 +230,10 @@ export class DashboardService {
                         totalPercentageIncrease,
                         saleIncreasePreviousDay: saleDifferenceWithSign,
                     },
-                    salesData: totalSaleDayOfWeek,
+                    salesData: await this.findSalesTrendData(filters),
                     productTypeData: productTypesWithProductCounts,
                     cashierData: cashiers,
+                    shopComparison: salesByShop,
                 },
                 message: "Successfully recieve data",
             };
@@ -269,6 +273,144 @@ export class DashboardService {
         } catch (err) {
             throw new BadRequestException(err.message);
         }
+    }
+
+    async findSalesByShop(filters: any) {
+        const dateFilter = this.getDateFilter(filters);
+
+        const rows = await Order.findAll({
+            attributes: [
+                [col('shop.id'), 'shop_id'],
+                [col('shop.name'), 'shop_name'],
+                [fn('COALESCE', fn('SUM', col('total_price')), 0), 'total'],
+            ],
+            include: [
+                {
+                    model: Shop,
+                    as: 'shop',  // This matches the BelongsTo alias above
+                    attributes: [],
+                    required: true,  // INNER JOIN - only orders with shops
+                },
+            ],
+            where: {
+                ...dateFilter,
+            },
+            group: ['shop.id', 'shop.name'],
+            order: [[literal('"total"'), 'DESC']],
+            raw: true,
+        });
+
+        const shops = rows.map((row: any) => ({
+            shop_id: row.shop_id,
+            shop_name: row.shop_name,
+            total: Number(row.total) || 0,
+        }));
+
+        const totalAllShops = shops.reduce((sum, s) => sum + s.total, 0);
+
+        return {
+            shops,
+            total: totalAllShops,
+        };
+    }
+
+    async findSalesTrendData(filters: any) {
+        const config = this.getSalesGroupingConfig(filters);
+
+        interface SalesRow {
+            key: string | Date;
+            label: string;
+            total: string | number;
+        }
+
+        let groupField: any;
+        let labelField: any;
+
+        if (config.groupBy === 'hour') {
+            groupField = fn('DATE_TRUNC', 'hour', col('ordered_at'));
+            labelField = fn('TO_CHAR', groupField, 'HH24":00"');
+        } else if (config.groupBy === 'date') {
+            groupField = fn('DATE_TRUNC', 'day', col('ordered_at'));
+            labelField = fn('TO_CHAR', groupField, 'YYYY-MM-DD');
+        } else if (config.groupBy === 'week') {
+            groupField = fn('DATE_TRUNC', 'week', col('ordered_at'));
+            labelField = fn('TO_CHAR', groupField, config.labelFormat || 'Mon DD');
+        } else if (config.groupBy === 'month') {
+            groupField = fn('DATE_TRUNC', 'month', col('ordered_at'));
+            labelField = fn('TO_CHAR', groupField, config.labelFormat || 'Mon YY');
+        } else {
+            groupField = fn('TO_CHAR', col('ordered_at'), 'Day');
+            labelField = groupField;
+        }
+
+        const rows = await Order.findAll({
+            attributes: [
+                [groupField, 'key'],
+                [labelField, 'label'],
+                [fn('COALESCE', fn('SUM', col('total_price')), 0), 'total'],
+            ],
+            where: { ...this.getDateFilter(filters) },
+            group: [groupField],
+            order: [[literal('"key"'), 'ASC']],
+            raw: true,
+        }) as unknown as SalesRow[];
+
+        const labels = rows.map(r => r.label.trim());
+        const data = rows.map(r => Number(r.total));
+
+        return {
+            labels,
+            data,
+            unit: config.groupBy,
+        };
+    }
+
+    private getSalesGroupingConfig(filters: any) {
+        if (filters.today || filters.yesterday) {
+            return { groupBy: 'hour', labelFormat: 'HH24":00"', unit: 'hour' };
+        }
+
+        if (filters.thisWeek) {
+            // 7 days: Mon, Tue, Wed, Thu, Fri, Sat, Sun
+            return {
+                groupBy: 'date',
+                labelFormat: 'Dy',   // Mon Tue Wed ...
+                unit: 'day'
+            };
+        }
+
+        if (filters.thisMonth) {
+            // 4 weeks of the month: "Mar 03", "Mar 10", "Mar 17", "Mar 24"
+            return {
+                groupBy: 'week',
+                labelFormat: 'Mon DD',
+                unit: 'week'
+            };
+        }
+
+        if (filters.threeMonthAgo) {
+            // 12 weeks across 3 months: "Dec 01", "Dec 08", ...
+            return {
+                groupBy: 'week',
+                labelFormat: 'Mon DD',
+                unit: 'week'
+            };
+        }
+
+        if (filters.sixMonthAgo) {
+            // 6 months: Sep, Oct, Nov, Dec, Jan, Feb
+            return {
+                groupBy: 'month',
+                labelFormat: 'Mon',
+                unit: 'month'
+            };
+        }
+
+        return {
+            groupBy: 'month',
+            labelFormat: 'Mon YY',
+            unit: 'month'
+        };
     }
 
     async findCashierAndTotalSale(filters: { today?: string; yesterday?: string; thisWeek?: string; thisMonth?: string } = {}) {
@@ -331,7 +473,6 @@ export class DashboardService {
             throw new BadRequestException(err.message);
         }
     }
-
     private getDateFilters(filters: { today?: string; yesterday?: string; thisWeek?: string; thisMonth?: string }) {
         const formatDate = (date: Date) => date.toISOString().split('T')[0];
 
@@ -380,6 +521,82 @@ export class DashboardService {
         }
 
         return { currentPeriodFilter, previousPeriodFilter };
+    }
+    private getDateFilter(filters: any): any {
+        if (filters.today) {
+            const today = new Date();
+            const start = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 0, 0, 0);
+            const end = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59);
+            return { ordered_at: { [Op.between]: [start, end] } };
+        }
+
+        if (filters.yesterday) {
+            const yesterday = new Date();
+            yesterday.setDate(yesterday.getDate() - 1);
+            const start = new Date(yesterday.getFullYear(), yesterday.getMonth(), yesterday.getDate(), 0, 0, 0);
+            const end = new Date(yesterday.getFullYear(), yesterday.getMonth(), yesterday.getDate(), 23, 59, 59);
+            return { ordered_at: { [Op.between]: [start, end] } };
+        }
+
+        if (filters.thisWeek) {
+            // parse "2026-W10"
+            const [yearStr, weekStr] = filters.thisWeek.split('-W');
+            const year = parseInt(yearStr);
+            const week = parseInt(weekStr);
+
+            // Get Monday of that ISO week
+            const jan4 = new Date(year, 0, 4); // Jan 4 is always in week 1
+            const startOfWeek1 = new Date(jan4);
+            startOfWeek1.setDate(jan4.getDate() - ((jan4.getDay() + 6) % 7)); // Monday of week 1
+
+            const monday = new Date(startOfWeek1);
+            monday.setDate(startOfWeek1.getDate() + (week - 1) * 7);
+            monday.setHours(0, 0, 0, 0);
+
+            const sunday = new Date(monday);
+            sunday.setDate(monday.getDate() + 6);
+            sunday.setHours(23, 59, 59, 999);
+
+            return { ordered_at: { [Op.between]: [monday, sunday] } };
+        }
+
+        if (filters.thisMonth) {
+            // parse "2026-03"
+            const [yearStr, monthStr] = filters.thisMonth.split('-');
+            const year = parseInt(yearStr);
+            const month = parseInt(monthStr) - 1; // 0-indexed
+
+            const start = new Date(year, month, 1, 0, 0, 0);
+            const end = new Date(year, month + 1, 0, 23, 59, 59); // last day of month
+
+            return { ordered_at: { [Op.between]: [start, end] } };
+        }
+
+        if (filters.threeMonthAgo) {
+            // parse "2025-12-02" as the END date, go back 3 months
+            const endDate = new Date(filters.threeMonthAgo);
+            endDate.setHours(23, 59, 59, 999);
+
+            const startDate = new Date(endDate);
+            startDate.setMonth(startDate.getMonth() - 3);
+            startDate.setHours(0, 0, 0, 0);
+
+            return { ordered_at: { [Op.between]: [startDate, endDate] } };
+        }
+
+        if (filters.sixMonthAgo) {
+            // parse "2025-09-02" as the END date, go back 6 months
+            const endDate = new Date(filters.sixMonthAgo);
+            endDate.setHours(23, 59, 59, 999);
+
+            const startDate = new Date(endDate);
+            startDate.setMonth(startDate.getMonth() - 6);
+            startDate.setHours(0, 0, 0, 0);
+
+            return { ordered_at: { [Op.between]: [startDate, endDate] } };
+        }
+
+        return {};
     }
 
     async findProductTypeWithProductHaveUsed(filters: { thisWeek?: string; thisMonth?: string; threeMonthAgo?: string; sixMonthAgo?: string; }) {
@@ -564,69 +781,7 @@ export class DashboardService {
         return new Date(date.setDate(diff));
     }
 
-    // Helper method to construct date filter
-    private getDateFilter(filters: {
-        today?: string,
-        yesterday?: string,
-        thisWeek?: string,
-        thisMonth?: string,
-        threeMonthAgo?: string,
-        sixMonthAgo?: string
-    }): any {
-        const dateFilter: { [key: string]: any } = {};
-        const { Op } = require('sequelize'); // Ensure Sequelize operators are available
-
-        if (filters.today) {
-            const today = this.parseDate(filters.today);
-            if (today) {
-                dateFilter['created_at'] = {
-                    [Op.gte]: this.startOfDay(today),
-                    [Op.lt]: this.endOfDay(today)
-                };
-            }
-        } else if (filters.yesterday) {
-            const yesterday = this.parseDate(filters.yesterday);
-            if (yesterday) {
-                dateFilter['created_at'] = {
-                    [Op.gte]: this.startOfDay(yesterday),
-                    [Op.lt]: this.startOfDay(new Date())
-                };
-            }
-        } else if (filters.thisWeek) {
-            const startOfWeek = this.startOfWeek(new Date());
-            dateFilter['created_at'] = {
-                [Op.gte]: startOfWeek,
-                [Op.lt]: this.endOfDay(new Date())
-            };
-        } else if (filters.thisMonth) {
-            const startOfMonth = this.startOfMonth(new Date());
-            dateFilter['created_at'] = {
-                [Op.gte]: startOfMonth,
-                [Op.lt]: this.endOfDay(new Date())
-            };
-        } else if (filters.threeMonthAgo) {
-            const startOfThreeMonthsAgo = this.startOfMonth(this.subtractMonths(new Date(), 3));
-            dateFilter['created_at'] = {
-                [Op.gte]: startOfThreeMonthsAgo,
-                [Op.lte]: this.endOfDay(new Date())  // Up to the end of today
-            };
-        } else if (filters.sixMonthAgo) {
-            const startOfSixMonthsAgo = this.startOfMonth(this.subtractMonths(new Date(), 6));
-            dateFilter['created_at'] = {
-                [Op.gte]: startOfSixMonthsAgo,
-                [Op.lte]: this.endOfDay(new Date())  // Up to the end of today
-            };
-        } else {
-            // Default to the current week if no filter is provided
-            const startOfWeek = this.startOfWeek(new Date());
-            dateFilter['created_at'] = {
-                [Op.gte]: startOfWeek,
-                [Op.lt]: this.endOfDay(new Date())
-            };
-        }
-
-        return dateFilter;
-    }
+    
     // Helper method to parse dates safely
     private parseDate(dateString: string): Date | null {
         const date = new Date(dateString);

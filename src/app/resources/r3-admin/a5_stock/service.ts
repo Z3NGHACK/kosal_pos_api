@@ -19,6 +19,7 @@ import { Sequelize } from 'sequelize-typescript';
 import sequelizeConfig from "@config/sequelize.config";
 import User from "@app/models/user/user.model";
 import SubTypeProduct from "@app/models/product/sub_type.model";
+import Shop from "@app/models/product/shop.model";
 @Injectable()
 export class StockService {
     private sequelize: Sequelize;
@@ -36,10 +37,12 @@ export class StockService {
                 }
             ]
         })
+        const shop = await Shop.findAll({})
 
         return {
             data:{
                 product,
+                shop
             }
         }
     }
@@ -58,6 +61,9 @@ export class StockService {
             // Find invoice_numbers where product name matches search
             const productMatches = await Stock.findAll({
                 attributes: ['invoice_number'],
+                where: {
+                    invoice_number: { [Op.ne]: null } // Only include records with invoice numbers
+                },
                 include: [{
                     model: Product,
                     attributes: [],
@@ -74,7 +80,9 @@ export class StockService {
         }
 
         // Build where clause to filter invoices
-        const invoiceWhere: any = {};
+        const invoiceWhere: any = {
+            invoice_number: { [Op.ne]: null } // Only include records with invoice numbers
+        };
 
         if (search) {
             invoiceWhere[Op.or] = [
@@ -156,43 +164,48 @@ export class StockService {
             };
         }));
 
-        return result.filter(Boolean);
+        // Filter out any null results and ensure we only have records with invoice numbers
+        const filteredResult = result.filter(item => item !== null && item.invoice_number);
+        
+        return filteredResult;
     }
 
 
 
     private formatRelativeTime(date: Date) {
-            const now = new Date();
-            const diffInSeconds = Math.floor((now.getTime() - date.getTime()) / 1000);
-            
-            const intervals = {
+        const now = new Date();
+        const diffInSeconds = Math.floor((now.getTime() - date.getTime()) / 1000);
+        
+        const intervals = {
             year: 31536000,
             month: 2592000,
             week: 604800,
             day: 86400,
             hour: 3600,
             minute: 60
-            };
-            
-            for (const [unit, seconds] of Object.entries(intervals)) {
+        };
+        
+        for (const [unit, seconds] of Object.entries(intervals)) {
             const interval = Math.floor(diffInSeconds / seconds);
             if (interval >= 1) {
                 return interval === 1 ? `1 ${unit}` : `${interval} ${unit}s`;
             }
-            }
-            
-            return 'Just now';
-        };
+        }
+        
+        return 'Just now';
+    };
 
     async create(
         products: Array<{
             id: number;
             unit_price: number;
             quantity?: number;
+            shop_id: number;
         }>,
         userId: number,
         operationType: 'IN' | 'OUT' | 'ADJUSTMENT' = 'IN',
-        notes: string
+        notes: string,
+        isDraft: boolean = false  // New parameter for draft/pending status
     ) {
         const transaction = await this.sequelize.transaction();
 
@@ -200,73 +213,219 @@ export class StockService {
             const invoiceNumber = this.generateInvoiceNumber();
             const operationDate = new Date();
 
+            // For OUT operations, always create as draft unless explicitly confirmed
+            const shouldBeDraft = operationType === 'OUT' ? true : isDraft;
+
+            // Prepare Stock Entries
             const stockEntries = products.map((product) => ({
                 product_id: product.id,
+                shop_id: product.shop_id,
                 user_id: userId,
                 quantity: product.quantity || 1,
                 unit_price: product.unit_price,
                 operation_type: operationType,
                 operation_date: operationDate,
                 invoice_number: invoiceNumber,
-                status: true,
-                stock_in: operationType === 'IN' ? operationDate : null,
-                stock_out: operationType === 'OUT' ? operationDate : null,
+                status: !shouldBeDraft, // If draft, status is false; if confirmed, status is true
+                notes: shouldBeDraft ? `[DRAFT] ${notes}` : notes,
                 created_at: operationDate,
-                updated_at: operationDate,
-                notes: notes
+                updated_at: operationDate
             }));
 
-            const timeoutPromise = new Promise((_, reject) => 
-                setTimeout(() => reject(new Error('Database operation timed out')), 10000)
-            );
+            await Stock.bulkCreate(stockEntries, { transaction });
 
-            const createdStocks = await Promise.race([
-                Stock.bulkCreate(stockEntries, { transaction }),
-                timeoutPromise
-            ]);
+            // Only update product stock if it's NOT a draft and operation is IN or ADJUSTMENT
+            if (!shouldBeDraft && (operationType === 'IN' || operationType === 'ADJUSTMENT')) {
+                for (const product of products) {
+                    const quantity = product.quantity || 1;
 
-            // Update each product's total_item
-            for (const product of products) {
-                // Get the current product from database to know its current total_item
-                const currentProduct = await Product.findOne({
-                    where: { id: product.id },
-                    transaction
-                });
+                    // Calculate current stock for THIS product in THIS specific shop
+                    const stockSummary = await Stock.findOne({
+                        attributes: [
+                            [Sequelize.fn('SUM', 
+                                Sequelize.literal(`CASE 
+                                    WHEN operation_type = 'IN' AND status = true THEN quantity 
+                                    WHEN operation_type IN ('OUT', 'ADJUSTMENT') AND status = true THEN -quantity 
+                                    ELSE 0 
+                                END`)), 'current_qty']
+                        ],
+                        where: { 
+                            product_id: product.id, 
+                            shop_id: product.shop_id
+                        },
+                        group: ['product_id'],
+                        raw: true,
+                        transaction
+                    });
 
-                if (!currentProduct) {
-                    throw new Error(`Product with id ${product.id} not found`);
-                }
+                    const currentShopStock = stockSummary ? (stockSummary as any).current_qty : 0;
 
-                // Calculate new total based on operation type
-                const quantity = product.quantity || 1;
-                let newTotal = currentProduct.total_item;
-                
-                if (operationType === 'IN') {
-                    newTotal += quantity;
-                } else if (operationType === 'OUT') {
-                    newTotal -= quantity;
-                    if (newTotal < 0) {
-                        throw new Error(`Insufficient stock for product ${product.id}`);
-                    }
-                }
-                // For ADJUSTMENT, you might want different logic
-
-                await Product.update(
-                    { total_item: newTotal },
-                    { 
+                    // Get global product total
+                    const globalProduct = await Product.findOne({
                         where: { id: product.id },
-                        transaction 
+                        attributes: ['total_item'],
+                        transaction
+                    });
+                    
+                    let newGlobalTotal = globalProduct?.total_item || 0;
+
+                    if (operationType === 'IN') {
+                        newGlobalTotal += quantity;
+                    } else if (operationType === 'ADJUSTMENT') {
+                        newGlobalTotal += quantity; // Adjustments can be positive or negative based on notes
                     }
-                );
+
+                    // Update Global Product Counter
+                    await Product.update(
+                        { total_item: newGlobalTotal },
+                        { 
+                            where: { id: product.id },
+                            transaction 
+                        }
+                    );
+                }
             }
 
             await transaction.commit();
-            return { success: true, invoice_number: invoiceNumber };
+            
+            return { 
+                success: true, 
+                invoice_number: invoiceNumber,
+                isDraft: shouldBeDraft,
+                message: shouldBeDraft ? 'Stock transaction saved as draft' : 'Stock transaction completed successfully'
+            };
+            
         } catch (error) {
             await transaction.rollback();
             throw new Error(`Failed to create stock entries: ${error.message}`);
         }
     }
+
+    /**
+     * Confirm a draft stock transaction (e.g., convert pending OUT to actual OUT)
+     */
+    async confirmDraftTransaction(invoiceNumber: string, userId: number) {
+        
+        if (!invoiceNumber) {
+            throw new Error('Invoice number is required');
+        }
+        
+        const transaction = await this.sequelize.transaction();
+
+        try {
+            // Find all draft stock records with this invoice number
+            const draftStocks = await Stock.findAll({
+                where: {
+                    invoice_number: invoiceNumber,
+                    status: false,
+                    notes: { [Op.like]: '[DRAFT]%' }
+                },
+                transaction
+            });
+
+            if (draftStocks.length === 0) {
+                throw new Error('No draft transactions found with this invoice number');
+            }
+
+            // Update status to confirmed (remove draft flag)
+            await Stock.update(
+                {
+                    status: true,
+                    notes: Sequelize.literal(`REPLACE(notes, '[DRAFT] ', '')`)
+                },
+                {
+                    where: { invoice_number: invoiceNumber },
+                    transaction
+                }
+            );
+
+            // Update product stock quantities - ALWAYS ADD
+            for (const draftStock of draftStocks) {
+                const quantity = draftStock.quantity;
+
+                // Get current product
+                const product = await Product.findByPk(draftStock.product_id, {
+                    transaction
+                });
+                
+                if (!product) continue;
+                
+                // ALWAYS ADD quantity to product total (regardless of operation type)
+                const newTotal = (product.total_item || 0) + quantity;
+
+                console.log(`Updating product ${product.name}: ${product.total_item} -> ${newTotal} (Adding ${quantity})`);
+
+                // Update product total
+                await product.update(
+                    { total_item: newTotal },
+                    { transaction }
+                );
+            }
+
+            await transaction.commit();
+            
+            return {
+                success: true,
+                message: 'Draft transaction confirmed successfully',
+                invoice_number: invoiceNumber
+            };
+            
+        } catch (error) {
+            await transaction.rollback();
+            console.error('Error confirming draft transaction:', error);
+            throw new Error(`Failed to confirm draft transaction: ${error.message}`);
+        }
+    }
+
+
+    
+    /**
+     * Cancel/delete a draft transaction
+     */
+    async cancelDraftTransaction(invoiceNumber: string) {
+        console.log('Cancelling invoice:', invoiceNumber);
+        
+        if (!invoiceNumber) {
+            throw new Error('Invoice number is required');
+        }
+        
+        const transaction = await this.sequelize.transaction();
+
+        try {
+            const draftStocks = await Stock.findAll({
+                where: {
+                    invoice_number: invoiceNumber,
+                    status: false,
+                    notes: { [Op.like]: '[DRAFT]%' }
+                },
+                transaction
+            });
+
+            if (draftStocks.length === 0) {
+                throw new Error('No draft transactions found with this invoice number');
+            }
+
+            // Delete the draft records (they never affected stock)
+            await Stock.destroy({
+                where: { invoice_number: invoiceNumber },
+                transaction
+            });
+
+            await transaction.commit();
+            
+            return {
+                success: true,
+                message: 'Draft transaction cancelled successfully'
+            };
+            
+        } catch (error) {
+            await transaction.rollback();
+            console.error('Error cancelling draft transaction:', error);
+            throw new Error(`Failed to cancel draft transaction: ${error.message}`);
+        }
+    }
+
+
 
     async findOne(id: number) {
         const stock = await Stock.findByPk(id, {
